@@ -50,6 +50,11 @@ public final class CodexAppServerClient {
     /// merged into the most recent full snapshot.
     public var onRateLimitsUpdated: ((CodexRateLimitsResponse) -> Void)?
 
+    /// Called when Codex switches the active account or workspace.
+    /// The notification does not include the quota windows, so the caller
+    /// should issue a fresh account/rateLimits/read request.
+    public var onAccountUpdated: ((String?) -> Void)?
+
     public init() {}
 
     public func fetchQuotaSnapshot() async throws -> CodexQuotaSnapshot {
@@ -154,7 +159,7 @@ public final class CodexAppServerClient {
                 params: [
                     "clientInfo": [
                         "name": "codex-quota-menu",
-                        "version": "0.2.5"
+                        "version": "0.2.6"
                     ],
                     "capabilities": [
                         "experimentalApi": true
@@ -255,6 +260,9 @@ public final class CodexAppServerClient {
         if let method = dictionary["method"] as? String {
             if method == "account/rateLimits/updated" {
                 consumeRateLimitsUpdate(dictionary["params"])
+            } else if method == "account/updated" {
+                let planType = (dictionary["params"] as? [String: Any])?["planType"] as? String
+                onAccountUpdated?(planType)
             }
             return
         }

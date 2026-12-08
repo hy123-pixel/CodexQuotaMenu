@@ -114,6 +114,22 @@ final class QuotaModelsTests: XCTestCase {
         XCTAssertEqual(snapshot.weekly?.remainingPercent, 100)
         XCTAssertEqual(snapshot.planType, "plus")
     }
+
+    func testTeamPlanWithBothWindowsRemainsValid() throws {
+        let response = CodexRateLimitsResponse(
+            rateLimits: CodexRateLimitSnapshot(
+                primary: CodexRateLimitWindow(usedPercent: 8, windowDurationMins: 300, resetsAt: 100),
+                secondary: CodexRateLimitWindow(usedPercent: 1, windowDurationMins: 10080, resetsAt: 200),
+                planType: "team"
+            )
+        )
+
+        let snapshot = try CodexQuotaSnapshot(response: response)
+
+        XCTAssertEqual(snapshot.planType, "team")
+        XCTAssertEqual(snapshot.fiveHour?.remainingPercent, 92)
+        XCTAssertEqual(snapshot.weekly?.remainingPercent, 99)
+    }
 }
 
 private enum CodexQuotaLimitsResponseForTest {

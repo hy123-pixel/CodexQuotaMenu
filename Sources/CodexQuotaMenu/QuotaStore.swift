@@ -65,6 +65,14 @@ final class QuotaStore: ObservableObject {
         self.client.onRateLimitsUpdated = { [weak self] response in
             self?.applyRateLimitsUpdate(response)
         }
+        self.client.onAccountUpdated = { [weak self] _ in
+            // account/updated only identifies the new account/workspace. It
+            // does not carry quota windows, so read the fresh Team/Plus/Free
+            // limits immediately instead of waiting for the next poll.
+            Task { @MainActor [weak self] in
+                await self?.refresh()
+            }
+        }
         loadCachedSnapshot()
         startPolling()
     }
