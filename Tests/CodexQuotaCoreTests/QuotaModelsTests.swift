@@ -9,6 +9,7 @@ final class QuotaModelsTests: XCTestCase {
             "limitId": "codex",
             "primary": { "usedPercent": 44, "windowDurationMins": 300, "resetsAt": 1788847385 },
             "secondary": { "usedPercent": 82, "windowDurationMins": 10080, "resetsAt": 1789093240 },
+            "normalModelSlug": "gpt-5-codex",
             "planType": "plus",
             "rateLimitReachedType": null
           }
@@ -24,6 +25,7 @@ final class QuotaModelsTests: XCTestCase {
         XCTAssertEqual(snapshot.weekly?.usedPercent, 82)
         XCTAssertEqual(snapshot.weekly?.remainingPercent, 18)
         XCTAssertEqual(snapshot.planType, "plus")
+        XCTAssertEqual(snapshot.modelSlug, "gpt-5-codex")
         XCTAssertEqual(snapshot.fetchedAt, fetchedAt)
     }
 
@@ -41,6 +43,7 @@ final class QuotaModelsTests: XCTestCase {
         let original = CodexRateLimitSnapshot(
             primary: CodexRateLimitWindow(usedPercent: 20, windowDurationMins: 300, resetsAt: 100),
             secondary: CodexRateLimitWindow(usedPercent: 40, windowDurationMins: 10080, resetsAt: 200),
+            normalModelSlug: "gpt-5-codex",
             planType: "plus",
             rateLimitReachedType: nil
         )
@@ -56,6 +59,7 @@ final class QuotaModelsTests: XCTestCase {
         XCTAssertEqual(merged.primary?.usedPercent, 35)
         XCTAssertEqual(merged.primary?.resetsAt, 110)
         XCTAssertEqual(merged.secondary?.usedPercent, 40)
+        XCTAssertEqual(merged.normalModelSlug, "gpt-5-codex")
         XCTAssertEqual(merged.planType, "plus")
         XCTAssertEqual(merged.rateLimitReachedType, "rate_limit_reached")
     }
@@ -127,8 +131,30 @@ final class QuotaModelsTests: XCTestCase {
         let snapshot = try CodexQuotaSnapshot(response: response)
 
         XCTAssertEqual(snapshot.planType, "team")
+        XCTAssertNil(snapshot.modelSlug)
         XCTAssertEqual(snapshot.fiveHour?.remainingPercent, 92)
         XCTAssertEqual(snapshot.weekly?.remainingPercent, 99)
+    }
+
+    func testHistoryTitlesPreferFiveHourAndWeeklyWindows() {
+        XCTAssertEqual(
+            CodexRateLimitWindow(usedPercent: 10, windowDurationMins: 300, resetsAt: nil).historyTitle,
+            "5 小时消耗曲线"
+        )
+        XCTAssertEqual(
+            CodexRateLimitWindow(usedPercent: 10, windowDurationMins: 10080, resetsAt: nil).historyTitle,
+            "7 天消耗曲线"
+        )
+        XCTAssertEqual(
+            CodexQuotaHistoryPoint(
+                timestamp: Date(),
+                usedPercent: 140,
+                windowDurationMins: 300,
+                resetsAt: nil,
+                modelSlug: "gpt-5-codex"
+            ).clampedUsedPercent,
+            100
+        )
     }
 }
 

@@ -28,17 +28,20 @@ public struct CodexRateLimitsResponse: Codable, Equatable, Sendable {
 public struct CodexRateLimitSnapshot: Codable, Equatable, Sendable {
     public let primary: CodexRateLimitWindow?
     public let secondary: CodexRateLimitWindow?
+    public let normalModelSlug: String?
     public let planType: String?
     public let rateLimitReachedType: String?
 
     public init(
         primary: CodexRateLimitWindow?,
         secondary: CodexRateLimitWindow?,
+        normalModelSlug: String? = nil,
         planType: String? = nil,
         rateLimitReachedType: String? = nil
     ) {
         self.primary = primary
         self.secondary = secondary
+        self.normalModelSlug = normalModelSlug
         self.planType = planType
         self.rateLimitReachedType = rateLimitReachedType
     }
@@ -47,6 +50,7 @@ public struct CodexRateLimitSnapshot: Codable, Equatable, Sendable {
         CodexRateLimitSnapshot(
             primary: update.primary ?? primary,
             secondary: update.secondary ?? secondary,
+            normalModelSlug: update.normalModelSlug ?? normalModelSlug,
             planType: update.planType ?? planType,
             rateLimitReachedType: update.rateLimitReachedType ?? rateLimitReachedType
         )
@@ -110,12 +114,52 @@ public struct CodexRateLimitWindow: Codable, Equatable, Sendable {
             return "额度"
         }
     }
+
+    public var historyTitle: String {
+        switch windowDurationMins {
+        case 300:
+            return "5 小时消耗曲线"
+        case 10080:
+            return "7 天消耗曲线"
+        case 43200:
+            return "30 天消耗曲线"
+        default:
+            return "额度消耗曲线"
+        }
+    }
+}
+
+public struct CodexQuotaHistoryPoint: Codable, Equatable, Sendable {
+    public let timestamp: Date
+    public let usedPercent: Int
+    public let windowDurationMins: Int64?
+    public let resetsAt: Int64?
+    public let modelSlug: String?
+
+    public init(
+        timestamp: Date,
+        usedPercent: Int,
+        windowDurationMins: Int64?,
+        resetsAt: Int64?,
+        modelSlug: String? = nil
+    ) {
+        self.timestamp = timestamp
+        self.usedPercent = min(max(usedPercent, 0), 100)
+        self.windowDurationMins = windowDurationMins
+        self.resetsAt = resetsAt
+        self.modelSlug = modelSlug
+    }
+
+    public var clampedUsedPercent: Int {
+        min(max(usedPercent, 0), 100)
+    }
 }
 
 public struct CodexQuotaSnapshot: Codable, Equatable, Sendable {
     public let fiveHour: CodexRateLimitWindow?
     public let weekly: CodexRateLimitWindow?
     public let otherWindow: CodexRateLimitWindow?
+    public let modelSlug: String?
     public let planType: String?
     public let fetchedAt: Date
 
@@ -130,6 +174,7 @@ public struct CodexQuotaSnapshot: Codable, Equatable, Sendable {
         self.otherWindow = windows.first(where: {
             $0.windowDurationMins != 300 && $0.windowDurationMins != 10080
         })
+        self.modelSlug = response.rateLimits.normalModelSlug
         self.planType = response.rateLimits.planType
         self.fetchedAt = fetchedAt
     }

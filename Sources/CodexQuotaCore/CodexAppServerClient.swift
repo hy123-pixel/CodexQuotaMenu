@@ -159,7 +159,7 @@ public final class CodexAppServerClient {
                 params: [
                     "clientInfo": [
                         "name": "codex-quota-menu",
-                        "version": "0.2.6"
+                        "version": "0.3.0"
                     ],
                     "capabilities": [
                         "experimentalApi": true

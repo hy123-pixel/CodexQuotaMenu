@@ -1,4 +1,5 @@
 import AppKit
+import Charts
 import Combine
 import SwiftUI
 import CodexQuotaCore
@@ -76,7 +77,7 @@ private final class CodexQuotaMenuAppDelegate: NSObject, NSApplicationDelegate {
 
     private func configurePopover() {
         popover.behavior = .transient
-        popover.contentSize = NSSize(width: 376, height: 590)
+        popover.contentSize = NSSize(width: 376, height: 750)
         popover.contentViewController = NSHostingController(
             rootView: QuotaPopover(model: model, updateStore: updateStore)
         )
@@ -198,6 +199,11 @@ struct QuotaPopover: View {
                    snapshot.otherWindow == nil {
                     EmptyState(model: model)
                 }
+
+                UsageHistoryChart(
+                    title: model.chartWindow?.historyTitle ?? "额度消耗曲线",
+                    points: model.chartPoints
+                )
             } else if model.isLoading {
                 HStack(spacing: 10) {
                     ProgressView()
@@ -420,6 +426,95 @@ struct QuotaPopover: View {
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "HH:mm:ss"
         return formatter.string(from: date)
+    }
+}
+
+struct UsageHistoryChart: View {
+    let title: String
+    let points: [CodexQuotaHistoryPoint]
+
+    private var latestPoint: CodexQuotaHistoryPoint? {
+        points.last
+    }
+
+    private var hasModelData: Bool {
+        points.contains { $0.modelSlug != nil }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title)
+                    .font(.headline)
+                Spacer()
+                if let latestPoint {
+                    Text("已使用 \(latestPoint.clampedUsedPercent)%")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if points.count >= 2 {
+                Chart(points, id: \.timestamp) { point in
+                    AreaMark(
+                        x: .value("时间", point.timestamp),
+                        yStart: .value("起点", 0),
+                        yEnd: .value("已使用", point.clampedUsedPercent)
+                    )
+                    .foregroundStyle(by: .value("模型", point.modelLabel))
+                    .opacity(0.16)
+
+                    LineMark(
+                        x: .value("时间", point.timestamp),
+                        y: .value("已使用", point.clampedUsedPercent)
+                    )
+                    .foregroundStyle(by: .value("模型", point.modelLabel))
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                }
+                .chartForegroundStyleScale(range: [.indigo, .teal, .orange, .pink, .purple])
+                .chartLegend(hasModelData ? .visible : .hidden)
+                .chartYScale(domain: 0...100)
+                .chartYAxis {
+                    AxisMarks(position: .leading, values: [0, 50, 100]) { value in
+                        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+                            .foregroundStyle(.secondary.opacity(0.22))
+                        AxisValueLabel {
+                            if let percent = value.as(Int.self) {
+                                Text("\(percent)%")
+                                    .font(.caption2)
+                            }
+                        }
+                    }
+                }
+                .chartXAxis {
+                    AxisMarks(values: .automatic(desiredCount: 3)) { value in
+                        AxisValueLabel(format: .dateTime.hour().minute())
+                            .font(.caption2)
+                    }
+                }
+                .frame(height: 128)
+            } else {
+                Text("正在记录用量，刷新几次后会显示曲线")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 82, alignment: .center)
+            }
+
+            Text(hasModelData
+                 ? "按 Codex 返回的已使用百分比记录，按模型分段；数据保存在本机"
+                 : "Codex 当前未返回模型标识；曲线按已使用百分比记录，数据保存在本机")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(13)
+        .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 11))
+    }
+}
+
+private extension CodexQuotaHistoryPoint {
+    var modelLabel: String {
+        let value = modelSlug?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? "模型信息不可用" : value
     }
 }
 

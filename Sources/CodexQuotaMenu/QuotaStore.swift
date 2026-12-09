@@ -50,8 +50,10 @@ final class QuotaStore: ObservableObject {
     @Published private(set) var refreshInterval: QuotaRefreshInterval
     @Published private(set) var launchAtLoginEnabled: Bool
     @Published private(set) var launchAtLoginMessage: String?
+    @Published private(set) var history: [CodexQuotaHistoryPoint] = []
 
     private let cacheKey = "codex-quota-menu.last-successful-snapshot"
+    private let historyKey = "codex-quota-menu.usage-history"
     private let refreshIntervalKey = "codex-quota-menu.refresh-interval"
     private let client: CodexAppServerClient
     private var pollingTask: Task<Void, Never>?
@@ -73,6 +75,7 @@ final class QuotaStore: ObservableObject {
                 await self?.refresh()
             }
         }
+        loadHistory()
         loadCachedSnapshot()
         startPolling()
     }
@@ -112,6 +115,18 @@ final class QuotaStore: ObservableObject {
             return summary.isEmpty ? planType.capitalized : "\(planType.capitalized) · \(summary)"
         }
         return summary.isEmpty ? "Codex —" : summary
+    }
+
+    var chartWindow: CodexRateLimitWindow? {
+        snapshot?.fiveHour ?? snapshot?.weekly ?? snapshot?.otherWindow
+    }
+
+    var chartPoints: [CodexQuotaHistoryPoint] {
+        guard let chartWindow else { return [] }
+        return history.filter {
+            $0.windowDurationMins == chartWindow.windowDurationMins
+                && $0.resetsAt == chartWindow.resetsAt
+        }
     }
 
     func refresh() async {
@@ -209,6 +224,7 @@ final class QuotaStore: ObservableObject {
         lastUpdated = newSnapshot.fetchedAt
         isUsingCache = false
         errorMessage = nil
+        recordHistory(for: newSnapshot)
         saveCachedSnapshot(newSnapshot)
     }
 
@@ -227,5 +243,54 @@ final class QuotaStore: ObservableObject {
     private func saveCachedSnapshot(_ snapshot: CodexQuotaSnapshot) {
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         UserDefaults.standard.set(data, forKey: cacheKey)
+    }
+
+    private func loadHistory() {
+        guard let data = UserDefaults.standard.data(forKey: historyKey),
+              let savedHistory = try? JSONDecoder().decode([CodexQuotaHistoryPoint].self, from: data)
+        else {
+            return
+        }
+        history = savedHistory.sorted { $0.timestamp < $1.timestamp }
+    }
+
+    private func recordHistory(for snapshot: CodexQuotaSnapshot) {
+        let windows = [snapshot.fiveHour, snapshot.weekly, snapshot.otherWindow].compactMap { $0 }
+        guard !windows.isEmpty else {
+            return
+        }
+
+        var updatedHistory = history
+        let minuteBucket = Int64(snapshot.fetchedAt.timeIntervalSince1970 / 60)
+
+        for window in windows {
+            let point = CodexQuotaHistoryPoint(
+                timestamp: snapshot.fetchedAt,
+                usedPercent: window.clampedUsedPercent,
+                windowDurationMins: window.windowDurationMins,
+                resetsAt: window.resetsAt,
+                modelSlug: snapshot.modelSlug
+            )
+
+            if let index = updatedHistory.lastIndex(where: {
+                $0.windowDurationMins == point.windowDurationMins
+                    && $0.resetsAt == point.resetsAt
+                    && Int64($0.timestamp.timeIntervalSince1970 / 60) == minuteBucket
+            }) {
+                updatedHistory[index] = point
+            } else {
+                updatedHistory.append(point)
+            }
+        }
+
+        let now = snapshot.fetchedAt
+        updatedHistory = updatedHistory.filter { item in
+            let duration = TimeInterval(item.windowDurationMins ?? 10080) * 60
+            return item.timestamp >= now.addingTimeInterval(-duration)
+        }
+        history = updatedHistory.sorted { $0.timestamp < $1.timestamp }
+        if let data = try? JSONEncoder().encode(history) {
+            UserDefaults.standard.set(data, forKey: historyKey)
+        }
     }
 }
